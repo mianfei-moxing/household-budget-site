@@ -1,14 +1,10 @@
-// A working best-site-01 entry (Node 22, standard library only): the site is this directory's app/ folder, plain
-// static files a browser opens at app/index.html (ES modules, CSS, no build step), its content held in its own files:
-// nothing it runs, styles or shows loads over the network. The program hands it in: it copies app/ and screenshots/
-// from beside this file to /output and writes /output/dossier.json, the summary the judge reads (your screenshots, the
-// first load's files and bytes, and your source), with the vendored make.fun library. Leave vendor/makefun-frontend.ts
-// as it is: the scorer requires dossier.json to be byte for byte what its own copy writes.
-//
-// A starting point, not a winner: a plain recipe collection, a list of recipes and a page for each. Build the site the
-// brief asks for in app/ (its content, ease of use, a phone layout, its look), put 3 or 4 PNG or JPEG screenshots of
-// it running in screenshots/ (the first by name is the cover; one may be a 390 x 844 phone view; shots.json says which
-// views this starter's were taken of), and run it.
+// Hearth Ledger — a household budget site for make.fun's "Make the best household budget site" bounty.
+// The site lives in app/ as plain static files (HTML, CSS and vanilla JavaScript; no build step and
+// nothing it runs, styles or shows loads over the network): it opens at app/index.html. This program
+// hands it in: it copies app/ and screenshots/ from beside this file to /output and writes
+// /output/dossier.json, the summary the judge reads (the screenshots, the first load's files and
+// bytes, and the source), with the vendored make.fun library. Leave vendor/makefun-frontend.ts as it
+// is: the scorer requires dossier.json to be byte for byte what its own copy writes.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
@@ -34,3 +30,6 @@ writeFileSync(
   join(out, 'dossier.json'),
   buildDossier(out, { text_max_bytes: 163840, screenshots: { max: 4, max_bytes: 262144 }, app_max_files: 993, app_max_bytes: 16777216 }),
 );
+
+// Say where the entry went, so a local run shows it worked instead of staying silent.
+console.log('Hearth Ledger handed in to', out);
