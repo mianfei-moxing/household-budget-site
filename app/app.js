@@ -1,0 +1,593 @@
+/* Hearth Ledger — household budget app.
+   Plain JavaScript, no libraries, no network. All data lives in localStorage. */
+
+'use strict';
+
+var STORE_KEY = 'hearth-ledger-v1';
+var MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'];
+
+var CATEGORIES = [
+  { name: 'Groceries', color: '#2e6b4f' },
+  { name: 'Dining out', color: '#d9932c' },
+  { name: 'Transport', color: '#33658a' },
+  { name: 'Housing', color: '#7b5ea7' },
+  { name: 'Utilities', color: '#4a9a8c' },
+  { name: 'Entertainment', color: '#c96a5e' },
+  { name: 'Health', color: '#8a6d3b' },
+  { name: 'Shopping', color: '#5b7d9c' },
+  { name: 'Other', color: '#8a8f98' }
+];
+
+function catColor(name) {
+  for (var i = 0; i < CATEGORIES.length; i++) {
+    if (CATEGORIES[i].name === name) return CATEGORIES[i].color;
+  }
+  return '#8a8f98';
+}
+
+/* ---------- dates: the demo household lives in the current month ---------- */
+function nowParts() {
+  var n = new Date();
+  return { year: n.getFullYear(), month: n.getMonth(), day: n.getDate() };
+}
+function iso(year, month, day) {
+  var m = String(month + 1).padStart(2, '0');
+  var d = String(day).padStart(2, '0');
+  return year + '-' + m + '-' + d;
+}
+function monthLabel() {
+  var p = nowParts();
+  return MONTH_NAMES[p.month] + ' ' + p.year;
+}
+function prettyDate(s) {
+  var parts = s.split('-');
+  var m = MONTH_NAMES[Number(parts[1]) - 1];
+  return m.slice(0, 3) + ' ' + Number(parts[2]);
+}
+
+/* ---------- seed data: a realistic month for a two-adult household ---------- */
+function seedData() {
+  var p = nowParts();
+  var y = p.year, m = p.month;
+  var last = Math.min(p.day, 27);
+  function on(day) { return iso(y, m, Math.min(day, last)); }
+  return {
+    income: [
+      { id: 'in1', source: 'Jordan — salary (1st half)', amount: 1800, date: on(1) },
+      { id: 'in2', source: 'Jordan — salary (2nd half)', amount: 1800, date: on(15) },
+      { id: 'in3', source: 'Casey — part-time shifts', amount: 1150, date: on(7) },
+      { id: 'in4', source: 'Weekend market stall', amount: 420, date: on(20) }
+    ],
+    bills: [
+      { id: 'b1', name: 'Rent', amount: 1450, dueDay: 1, paid: true },
+      { id: 'b2', name: 'Electricity', amount: 132, dueDay: 12, paid: true },
+      { id: 'b3', name: 'Internet', amount: 65, dueDay: 18, paid: true },
+      { id: 'b4', name: 'Water', amount: 48, dueDay: 20, paid: true },
+      { id: 'b5', name: 'Mobile phones', amount: 90, dueDay: 25, paid: false },
+      { id: 'b6', name: 'Car insurance', amount: 118, dueDay: 9, paid: true },
+      { id: 'b7', name: 'Streaming', amount: 16, dueDay: 5, paid: true }
+    ],
+    expenses: [
+      { id: 'e1', note: 'Weekly shop — supermarket', category: 'Groceries', amount: 148.20, date: on(2) },
+      { id: 'e2', note: 'Fuel', category: 'Transport', amount: 52.00, date: on(3) },
+      { id: 'e3', note: 'Pizza night', category: 'Dining out', amount: 38.50, date: on(4) },
+      { id: 'e4', note: 'Weekly shop — supermarket', category: 'Groceries', amount: 132.75, date: on(9) },
+      { id: 'e5', note: 'Bus passes', category: 'Transport', amount: 46.00, date: on(10) },
+      { id: 'e6', note: 'Cinema tickets', category: 'Entertainment', amount: 32.00, date: on(11) },
+      { id: 'e7', note: 'Pharmacy', category: 'Health', amount: 24.60, date: on(12) },
+      { id: 'e8', note: 'Weekly shop — market', category: 'Groceries', amount: 96.40, date: on(16) },
+      { id: 'e9', note: 'Lunch with friends', category: 'Dining out', amount: 47.25, date: on(17) },
+      { id: 'e10', note: 'Fuel', category: 'Transport', amount: 48.90, date: on(18) },
+      { id: 'e11', note: 'New curtains', category: 'Housing', amount: 64.00, date: on(19) },
+      { id: 'e12', note: 'Weekly shop — supermarket', category: 'Groceries', amount: 108.90, date: on(23) },
+      { id: 'e13', note: 'Kids’ shoes', category: 'Shopping', amount: 74.00, date: on(24) },
+      { id: 'e14', note: 'Takeaway', category: 'Dining out', amount: 42.80, date: on(25) },
+      { id: 'e15', note: 'Board game night', category: 'Entertainment', amount: 26.00, date: on(26) },
+      { id: 'e16', note: 'Cleaning supplies', category: 'Housing', amount: 31.50, date: on(27) }
+    ],
+    goals: [
+      { id: 'g1', name: 'Emergency fund', target: 5000, saved: 3150 },
+      { id: 'g2', name: 'Summer holiday', target: 1200, saved: 640 },
+      { id: 'g3', name: 'New laptop', target: 900, saved: 210 }
+    ]
+  };
+}
+
+/* ---------- storage ---------- */
+function loadData() {
+  try {
+    var raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      var d = JSON.parse(raw);
+      if (d && d.income && d.bills && d.expenses && d.goals) return d;
+    }
+  } catch (e) { /* fall through to seed */ }
+  var fresh = seedData();
+  saveData(fresh);
+  return fresh;
+}
+function saveData(d) {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(d)); } catch (e) { /* storage full or off */ }
+}
+var data = loadData();
+
+/* ---------- helpers ---------- */
+function money(n) {
+  return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function money0(n) {
+  return '$' + Math.round(Number(n)).toLocaleString('en-US');
+}
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function sum(list) {
+  var t = 0;
+  for (var i = 0; i < list.length; i++) t += Number(list[i].amount) || 0;
+  return t;
+}
+function newId(prefix) {
+  return prefix + Date.now().toString(36) + Math.floor(Math.random() * 1000);
+}
+function byDateDesc(a, b) { return b.date < a.date ? -1 : (b.date > a.date ? 1 : 0); }
+function monthIncome() { return sum(data.income); }
+function monthBillsPaid() {
+  return sum(data.bills.filter(function (b) { return b.paid; }));
+}
+function monthSpent() { return sum(data.expenses); }
+function monthLeft() { return monthIncome() - monthBillsPaid() - monthSpent(); }
+function spentByCategory() {
+  var out = {};
+  data.expenses.forEach(function (e) {
+    out[e.category] = (out[e.category] || 0) + Number(e.amount);
+  });
+  return out;
+}
+function topCategory() {
+  var by = spentByCategory(), best = null, bestAmt = 0;
+  Object.keys(by).forEach(function (k) { if (by[k] > bestAmt) { bestAmt = by[k]; best = k; } });
+  return { name: best, amount: bestAmt };
+}
+
+/* ---------- routing ---------- */
+function route() {
+  var h = (location.hash || '#/').replace(/^#\/?/, '');
+  return h.split('/')[0] || '';
+}
+function setActiveNav(r) {
+  var links = document.querySelectorAll('.nav-inner a');
+  links.forEach(function (a) {
+    a.classList.toggle('active', (a.getAttribute('data-route') || '') === r);
+  });
+}
+function render() {
+  var r = route();
+  setActiveNav(r);
+  var view = document.getElementById('view');
+  if (r === 'income') view.innerHTML = viewIncome();
+  else if (r === 'bills') view.innerHTML = viewBills();
+  else if (r === 'spending') view.innerHTML = viewSpending();
+  else if (r === 'goals') view.innerHTML = viewGoals();
+  else if (r === 'tips') view.innerHTML = viewTips();
+  else view.innerHTML = viewOverview();
+  bindCommon();
+  if (r === '') drawDonut();
+  if (r === 'spending') drawBars();
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', render);
+
+/* ---------- shared bits ---------- */
+function billStatus(b) {
+  var today = nowParts().day;
+  if (b.paid) return { cls: 'paid', text: 'Paid' };
+  if (b.dueDay < today) return { cls: 'overdue', text: 'Overdue' };
+  if (b.dueDay - today <= 7) return { cls: 'due', text: 'Due in ' + (b.dueDay - today) + 'd' };
+  return { cls: '', text: 'Due day ' + b.dueDay };
+}
+function upcomingBills() {
+  var today = nowParts().day;
+  return data.bills
+    .filter(function (b) { return !b.paid; })
+    .sort(function (a, b) {
+      var aOver = a.dueDay < today ? 0 : 1;
+      var bOver = b.dueDay < today ? 0 : 1;
+      if (aOver !== bOver) return aOver - bOver;
+      return a.dueDay - b.dueDay;
+    });
+}
+function recentExpenses(n) {
+  return data.expenses.slice().sort(byDateDesc).slice(0, n);
+}
+function refresh() { saveData(data); render(); }
+
+/* ---------- overview ---------- */
+function viewOverview() {
+  var income = monthIncome();
+  var spent = monthSpent() + monthBillsPaid();
+  var left = monthLeft();
+  var rate = income > 0 ? Math.max(0, Math.round((left / income) * 100)) : 0;
+  var top = topCategory();
+  var upcoming = upcomingBills();
+  var recent = recentExpenses(6);
+  var spentPct = income > 0 ? Math.min(100, Math.round((spent / income) * 100)) : 0;
+
+  var upcomingHtml = upcoming.length ? upcoming.map(function (b) {
+    var s = billStatus(b);
+    return '<tr><td>' + esc(b.name) + '</td><td>Day ' + b.dueDay + '</td>' +
+      '<td class="num">' + money(b.amount) + '</td>' +
+      '<td><span class="pill ' + s.cls + '">' + s.text + '</span></td></tr>';
+  }).join('') : '<tr><td colspan="4" class="empty">No bills left this month — nice work.</td></tr>';
+
+  var recentHtml = recent.map(function (e) {
+    return '<tr><td>' + esc(e.note) + '</td><td><span class="cat-dot" style="background:' +
+      catColor(e.category) + '"></span>' + esc(e.category) + '</td><td>' + prettyDate(e.date) +
+      '</td><td class="num">' + money(e.amount) + '</td></tr>';
+  }).join('');
+
+  var goalsHtml = data.goals.map(function (g) {
+    var pct = Math.min(100, Math.round((g.saved / g.target) * 100));
+    return '<div style="margin-bottom:14px"><div class="bar-row"><span><b>' + esc(g.name) +
+      '</b></span><span>' + money0(g.saved) + ' of ' + money0(g.target) + ' · ' + pct + '%</span></div>' +
+      '<div class="bar"><span style="width:' + pct + '%"></span></div></div>';
+  }).join('');
+
+  return '' +
+  '<div class="page-head"><h1>Good to see you — here is ' + esc(monthLabel()) + ' so far</h1>' +
+  '<p>Income, bills, spending and savings for the Morgan household, all in one place.</p></div>' +
+
+  '<div class="grid grid-4">' +
+    '<div class="card stat good"><div class="label">Income this month</div><div class="value">' + money0(income) + '</div><div class="note">' + data.income.length + ' paydays and payments</div></div>' +
+    '<div class="card stat"><div class="label">Spent so far</div><div class="value">' + money0(spent) + '</div><div class="note">Bills paid + everyday spending</div></div>' +
+    '<div class="card stat ' + (left >= 0 ? 'good' : 'bad') + '"><div class="label">Left to spend</div><div class="value">' + money0(left) + '</div><div class="note">' + spentPct + '% of income used</div></div>' +
+    '<div class="card stat"><div class="label">Savings rate</div><div class="value">' + rate + '%</div><div class="note">Aim for 20% — the 50/30/20 rule</div></div>' +
+  '</div>' +
+
+  '<div class="grid grid-2" style="margin-top:16px">' +
+    '<div class="card"><h2>Where the money went</h2><p class="sub">Everyday spending by category, ' + esc(monthLabel()) + '.</p>' +
+      '<div class="chart-wrap"><canvas id="donut" width="360" height="360" style="width:180px;height:180px" role="img" aria-label="Spending by category chart"></canvas>' +
+      '<ul class="legend" id="donutLegend"></ul></div>' +
+      '<p class="muted" style="margin-top:12px">Biggest category: <b>' + esc(top.name || '—') + '</b> at ' + money(top.amount) + '. ' +
+      '<a href="#/spending">See all spending</a></p></div>' +
+    '<div class="card"><h2>Bills coming up</h2><p class="sub">Unpaid bills still due this month.</p>' +
+      '<table><thead><tr><th>Bill</th><th>Due</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>' +
+      upcomingHtml + '</tbody></table>' +
+      '<p style="margin-top:12px"><a href="#/bills">Manage all bills</a></p></div>' +
+  '</div>' +
+
+  '<div class="grid grid-2" style="margin-top:16px">' +
+    '<div class="card"><h2>Recent spending</h2><p class="sub">Latest everyday expenses.</p>' +
+      '<table><thead><tr><th>What</th><th>Category</th><th>Date</th><th class="num">Amount</th></tr></thead><tbody>' +
+      recentHtml + '</tbody></table></div>' +
+    '<div class="card"><h2>Savings goals</h2><p class="sub">Small steps, every month.</p>' + goalsHtml +
+      '<p><a href="#/goals">Open savings goals</a></p></div>' +
+  '</div>';
+}
+
+/* ---------- income ---------- */
+function viewIncome() {
+  var total = monthIncome();
+  var rows = data.income.slice().sort(byDateDesc).map(function (x) {
+    return '<tr><td>' + esc(x.source) + '</td><td>' + prettyDate(x.date) + '</td>' +
+      '<td class="num">' + money(x.amount) + '</td>' +
+      '<td><button class="danger" type="button" data-action="del-income" data-id="' + x.id + '">Delete</button></td></tr>';
+  }).join('');
+  return '' +
+  '<div class="page-head"><h1>Income</h1><p>Every payday and payment coming into the household this month.</p></div>' +
+  '<div class="grid grid-2-even">' +
+    '<div class="card"><h2>This month’s income</h2><p class="sub">Total before bills and spending.</p>' +
+      '<p style="font-size:32px;font-weight:750;color:var(--green);margin:4px 0">' + money(total) + '</p>' +
+      '<p class="muted">From ' + data.income.length + ' sources. A steady month is a calm month — ' +
+      'when income changes, update it here and the whole budget follows.</p></div>' +
+    '<div class="card"><h2>Add income</h2>' +
+      '<form id="form-income"><div class="form-grid">' +
+      '<div class="full"><label for="in-source">Source</label><input id="in-source" required maxlength="60" placeholder="e.g. Saturday market stall"></div>' +
+      '<div><label for="in-amount">Amount ($)</label><input id="in-amount" type="number" min="0.01" step="0.01" required placeholder="0.00"></div>' +
+      '<div><label for="in-date">Date received</label><input id="in-date" type="date" required></div>' +
+      '</div><div class="form-actions"><button type="submit">Add income</button></div></form></div>' +
+  '</div>' +
+  '<div class="card" style="margin-top:16px"><h2>All income</h2>' +
+    '<table><thead><tr><th>Source</th><th>Date</th><th class="num">Amount</th><th></th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>';
+}
+
+/* ---------- bills ---------- */
+function viewBills() {
+  var total = sum(data.bills);
+  var paid = monthBillsPaid();
+  var unpaid = total - paid;
+  var rows = data.bills.slice().sort(function (a, b) { return a.dueDay - b.dueDay; }).map(function (b) {
+    var s = billStatus(b);
+    return '<tr><td>' + esc(b.name) + '</td><td>Day ' + b.dueDay + '</td>' +
+      '<td class="num">' + money(b.amount) + '</td>' +
+      '<td><span class="pill ' + s.cls + '">' + s.text + '</span></td>' +
+      '<td><button class="secondary small" type="button" data-action="toggle-bill" data-id="' + b.id + '">' +
+      (b.paid ? 'Mark unpaid' : 'Mark paid') + '</button> ' +
+      '<button class="danger" type="button" data-action="del-bill" data-id="' + b.id + '">Delete</button></td></tr>';
+  }).join('');
+  return '' +
+  '<div class="page-head"><h1>Bills</h1><p>Fixed costs for the month — rent, utilities, insurance and the rest. Tick each one off as you pay it.</p></div>' +
+  '<div class="grid grid-4">' +
+    '<div class="card stat"><div class="label">All bills</div><div class="value">' + money0(total) + '</div><div class="note">' + data.bills.length + ' regular bills</div></div>' +
+    '<div class="card stat good"><div class="label">Paid</div><div class="value">' + money0(paid) + '</div><div class="note">Ticked off already</div></div>' +
+    '<div class="card stat warn"><div class="label">Still to pay</div><div class="value">' + money0(unpaid) + '</div><div class="note">Due before month end</div></div>' +
+    '<div class="card stat"><div class="label">Next due</div><div class="value">' + (upcomingBills()[0] ? 'Day ' + upcomingBills()[0].dueDay : '—') + '</div><div class="note">' + (upcomingBills()[0] ? esc(upcomingBills()[0].name) + ' · ' + money(upcomingBills()[0].amount) : 'Nothing left due') + '</div></div>' +
+  '</div>' +
+  '<div class="card" style="margin-top:16px"><h2>All bills</h2>' +
+    '<table><thead><tr><th>Bill</th><th>Due</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>' +
+  '<div class="card"><h2>Add a bill</h2>' +
+    '<form id="form-bill"><div class="form-grid">' +
+    '<div><label for="bill-name">Bill name</label><input id="bill-name" required maxlength="60" placeholder="e.g. Gym membership"></div>' +
+    '<div><label for="bill-amount">Amount ($)</label><input id="bill-amount" type="number" min="0.01" step="0.01" required placeholder="0.00"></div>' +
+    '<div><label for="bill-day">Day of the month due (1–28)</label><input id="bill-day" type="number" min="1" max="28" required placeholder="15"></div>' +
+    '<div><label>&nbsp;</label><button type="submit">Add bill</button></div>' +
+    '</div></form></div>';
+}
+
+/* ---------- spending ---------- */
+var spendCat = 'All';
+var spendPeriod = 'month';
+
+function filteredExpenses() {
+  var p = nowParts();
+  var weekAgo = new Date(p.year, p.month, p.day - 6);
+  function inPeriod(e) {
+    if (spendPeriod === 'week') {
+      var d = new Date(e.date + 'T00:00:00');
+      return d >= weekAgo;
+    }
+    return e.date.slice(0, 7) === iso(p.year, p.month, 1).slice(0, 7);
+  }
+  return data.expenses.filter(function (e) {
+    return (spendCat === 'All' || e.category === spendCat) && inPeriod(e);
+  }).sort(byDateDesc);
+}
+
+function viewSpending() {
+  var catOptions = ['All'].concat(CATEGORIES.map(function (c) { return c.name; })).map(function (c) {
+    return '<option value="' + esc(c) + '"' + (c === spendCat ? ' selected' : '') + '>' + esc(c) + '</option>';
+  }).join('');
+  var p = nowParts();
+  return '' +
+  '<div class="page-head"><h1>Spending</h1><p>Everyday expenses — groceries, transport, meals out and the rest. Add as you go and the totals keep up.</p></div>' +
+  '<div class="card"><h2>Add an expense</h2>' +
+    '<form id="form-expense"><div class="form-grid">' +
+    '<div><label for="ex-note">What was it?</label><input id="ex-note" required maxlength="80" placeholder="e.g. Weekly shop"></div>' +
+    '<div><label for="ex-cat">Category</label><select id="ex-cat">' +
+      CATEGORIES.map(function (c) { return '<option>' + c.name + '</option>'; }).join('') + '</select></div>' +
+    '<div><label for="ex-amount">Amount ($)</label><input id="ex-amount" type="number" min="0.01" step="0.01" required placeholder="0.00"></div>' +
+    '<div><label for="ex-date">Date</label><input id="ex-date" type="date" required value="' + iso(p.year, p.month, p.day) + '"></div>' +
+    '</div><div class="form-actions"><button type="submit">Add expense</button></div></form></div>' +
+  '<div class="card"><div class="toolbar"><h2 style="margin:0">Expenses</h2>' +
+    '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
+    '<div class="segmented" role="group" aria-label="Period">' +
+    '<button type="button" data-action="period" data-period="week" class="' + (spendPeriod === 'week' ? 'on' : '') + '">This week</button>' +
+    '<button type="button" data-action="period" data-period="month" class="' + (spendPeriod === 'month' ? 'on' : '') + '">This month</button></div>' +
+    '<select id="filterCat" aria-label="Filter by category" style="width:auto">' + catOptions + '</select>' +
+    '</div></div>' +
+    '<p class="muted" id="spendSummary"></p>' +
+    '<div id="catBars" style="margin-bottom:14px"></div>' +
+    '<table><thead><tr><th>What</th><th>Category</th><th>Date</th><th class="num">Amount</th><th></th></tr></thead>' +
+    '<tbody id="spendRows"></tbody></table></div>';
+}
+
+function drawBars() {
+  var list = filteredExpenses();
+  var rowsEl = document.getElementById('spendRows');
+  var summaryEl = document.getElementById('spendSummary');
+  var barsEl = document.getElementById('catBars');
+  if (!rowsEl) return;
+  var total = sum(list);
+  if (summaryEl) {
+    summaryEl.textContent = 'Showing ' + money(total) + ' across ' + list.length + ' expense' +
+      (list.length === 1 ? '' : 's') + ' — ' + (spendPeriod === 'week' ? 'last 7 days' : monthLabel()) +
+      (spendCat === 'All' ? '' : ', ' + spendCat + ' only') + '.';
+  }
+  if (rowsEl) {
+    rowsEl.innerHTML = list.length ? list.map(function (e) {
+      return '<tr><td>' + esc(e.note) + '</td><td><span class="cat-dot" style="background:' +
+        catColor(e.category) + '"></span>' + esc(e.category) + '</td><td>' + prettyDate(e.date) +
+        '</td><td class="num">' + money(e.amount) + '</td>' +
+        '<td><button class="danger" type="button" data-action="del-expense" data-id="' + e.id + '">Delete</button></td></tr>';
+    }).join('') : '<tr><td colspan="5" class="empty">Nothing here yet — add an expense above.</td></tr>';
+  }
+  if (barsEl) {
+    var by = {};
+    list.forEach(function (e) { by[e.category] = (by[e.category] || 0) + Number(e.amount); });
+    var max = 0;
+    Object.keys(by).forEach(function (k) { if (by[k] > max) max = by[k]; });
+    barsEl.innerHTML = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).map(function (k) {
+      var pct = max ? Math.round((by[k] / max) * 100) : 0;
+      return '<div style="margin-bottom:8px"><div class="bar-row"><span><span class="cat-dot" style="background:' +
+        catColor(k) + '"></span>' + esc(k) + '</span><span>' + money(by[k]) + '</span></div>' +
+        '<div class="bar"><span style="width:' + pct + '%;background:' + catColor(k) + '"></span></div></div>';
+    }).join('') || '<p class="empty">No spending in this view yet.</p>';
+  }
+}
+
+/* ---------- goals ---------- */
+function viewGoals() {
+  var totalSaved = data.goals.reduce(function (t, g) { return t + Number(g.saved); }, 0);
+  var totalTarget = data.goals.reduce(function (t, g) { return t + Number(g.target); }, 0);
+  var cards = data.goals.map(function (g) {
+    var pct = Math.min(100, Math.round((g.saved / g.target) * 100));
+    var left = Math.max(0, g.target - g.saved);
+    return '<div class="card"><div class="goal-head"><b>' + esc(g.name) + '</b>' +
+      '<span>' + money0(g.saved) + ' / ' + money0(g.target) + '</span></div>' +
+      '<div class="bar" style="margin:10px 0 6px"><span style="width:' + pct + '%"></span></div>' +
+      '<p class="muted">' + pct + '% there — ' + (left > 0 ? money0(left) + ' to go.' : 'Goal reached!') + '</p>' +
+      '<div class="inline-form"><div class="field"><label for="fund-' + g.id + '">Add to this goal ($)</label>' +
+      '<input id="fund-' + g.id + '" type="number" min="0.01" step="0.01" placeholder="0.00"></div>' +
+      '<button type="button" data-action="add-funds" data-id="' + g.id + '">Add funds</button>' +
+      '<button class="danger" type="button" data-action="del-goal" data-id="' + g.id + '">Delete goal</button></div></div>';
+  }).join('');
+  return '' +
+  '<div class="page-head"><h1>Savings goals</h1><p>What the household is saving towards — a little each month adds up.</p></div>' +
+  '<div class="grid grid-2-even">' +
+    '<div class="card stat good"><div class="label">Saved across all goals</div><div class="value">' + money0(totalSaved) + '</div><div class="note">' + data.goals.length + ' goals open</div></div>' +
+    '<div class="card stat"><div class="label">Total target</div><div class="value">' + money0(totalTarget) + '</div><div class="note">' + money0(Math.max(0, totalTarget - totalSaved)) + ' still to save</div></div>' +
+  '</div>' +
+  '<div class="grid grid-2-even" style="margin-top:16px">' + cards + '</div>' +
+  '<div class="card"><h2>Start a new goal</h2>' +
+    '<form id="form-goal"><div class="form-grid">' +
+    '<div><label for="goal-name">Goal name</label><input id="goal-name" required maxlength="60" placeholder="e.g. New washing machine"></div>' +
+    '<div><label for="goal-target">Target amount ($)</label><input id="goal-target" type="number" min="1" step="1" required placeholder="500"></div>' +
+    '<div><label for="goal-saved">Already saved ($)</label><input id="goal-saved" type="number" min="0" step="0.01" value="0"></div>' +
+    '<div><label>&nbsp;</label><button type="submit">Add goal</button></div>' +
+    '</div></form></div>';
+}
+
+/* ---------- tips ---------- */
+function viewTips() {
+  var tips = [
+    { t: 'Try the 50/30/20 rule', b: 'Aim for about 50% of income on needs (rent, bills, groceries), 30% on wants (meals out, streaming, trips) and 20% on savings and paying off debt. It is a compass, not a cage — if rent eats 60%, shrink the wants slice first.' },
+    { t: 'Pay yourself first', b: 'Move money to savings the day income lands, before spending starts. Even $50 a payday beats “whatever is left at month end”, because there rarely is anything left.' },
+    { t: 'Give every dollar a job', b: 'Before the month starts, decide what each dollar is for: bills, groceries, fun, savings. Money with no plan drifts to takeaways and impulse buys.' },
+    { t: 'Keep a small “surprise” pot', b: 'Set aside $40–$80 a month for the things no budget predicts — a flat tyre, a school trip, a broken kettle. Surprises stop being emergencies when a pot is waiting.' },
+    { t: 'Use the 24-hour rule', b: 'Want something that is not in the budget? Wait a day. Most “must-haves” fade by morning, and the ones that do not are worth planning for properly.' },
+    { t: 'Review together, weekly', b: 'Ten minutes every Sunday: check what came in, what went out, and what is due next week. A budget reviewed weekly stays honest; one reviewed never is just a wish list.' }
+  ];
+  return '' +
+  '<div class="page-head"><h1>Budget tips</h1><p>Short, practical habits that make a household budget actually stick.</p></div>' +
+  '<div class="tip-list">' + tips.map(function (tip, i) {
+    return '<div class="card"><h2><span class="tip-num">' + (i + 1) + '</span>' + esc(tip.t) + '</h2><p>' + esc(tip.b) + '</p></div>';
+  }).join('') + '</div>' +
+  '<div class="card"><h2>Your numbers, your pace</h2><p>There is no perfect budget — only one you will keep. Start with tracking for one month, ' +
+  'then set one small goal (for example, save $100, or cut takeaways in half). When that holds for a month, add the next. ' +
+  'Hearth Ledger saves everything in this browser, so your plan is here whenever you open it.</p>' +
+  '<p><a href="#/">Back to the overview</a></p></div>';
+}
+
+/* ---------- events ---------- */
+function bindCommon() {
+  var view = document.getElementById('view');
+  view.onclick = function (ev) {
+    var el = ev.target.closest('[data-action]');
+    if (!el) return;
+    var action = el.getAttribute('data-action');
+    var id = el.getAttribute('data-id');
+    if (action === 'del-income') {
+      data.income = data.income.filter(function (x) { return x.id !== id; });
+    } else if (action === 'del-bill') {
+      data.bills = data.bills.filter(function (x) { return x.id !== id; });
+    } else if (action === 'toggle-bill') {
+      data.bills.forEach(function (b) { if (b.id === id) b.paid = !b.paid; });
+    } else if (action === 'del-expense') {
+      data.expenses = data.expenses.filter(function (x) { return x.id !== id; });
+    } else if (action === 'del-goal') {
+      data.goals = data.goals.filter(function (x) { return x.id !== id; });
+    } else if (action === 'add-funds') {
+      var input = document.getElementById('fund-' + id);
+      var amt = input ? parseFloat(input.value) : NaN;
+      if (!amt || amt <= 0) { if (input) input.focus(); return; }
+      data.goals.forEach(function (g) { if (g.id === id) g.saved = Number(g.saved) + amt; });
+    } else if (action === 'period') {
+      spendPeriod = el.getAttribute('data-period');
+      render();
+      return;
+    } else {
+      return;
+    }
+    refresh();
+  };
+
+  var fi = document.getElementById('form-income');
+  if (fi) fi.onsubmit = function (ev) {
+    ev.preventDefault();
+    var amount = parseFloat(document.getElementById('in-amount').value);
+    var source = document.getElementById('in-source').value.trim();
+    var date = document.getElementById('in-date').value;
+    if (!source || !amount || amount <= 0 || !date) return;
+    data.income.push({ id: newId('in'), source: source, amount: amount, date: date });
+    refresh();
+  };
+  var fb = document.getElementById('form-bill');
+  if (fb) fb.onsubmit = function (ev) {
+    ev.preventDefault();
+    var amount = parseFloat(document.getElementById('bill-amount').value);
+    var name = document.getElementById('bill-name').value.trim();
+    var day = parseInt(document.getElementById('bill-day').value, 10);
+    if (!name || !amount || amount <= 0 || !(day >= 1 && day <= 28)) return;
+    data.bills.push({ id: newId('b'), name: name, amount: amount, dueDay: day, paid: false });
+    refresh();
+  };
+  var fe = document.getElementById('form-expense');
+  if (fe) fe.onsubmit = function (ev) {
+    ev.preventDefault();
+    var amount = parseFloat(document.getElementById('ex-amount').value);
+    var note = document.getElementById('ex-note').value.trim();
+    var cat = document.getElementById('ex-cat').value;
+    var date = document.getElementById('ex-date').value;
+    if (!note || !amount || amount <= 0 || !date) return;
+    data.expenses.push({ id: newId('e'), note: note, category: cat, amount: amount, date: date });
+    refresh();
+  };
+  var fg = document.getElementById('form-goal');
+  if (fg) fg.onsubmit = function (ev) {
+    ev.preventDefault();
+    var name = document.getElementById('goal-name').value.trim();
+    var target = parseFloat(document.getElementById('goal-target').value);
+    var saved = parseFloat(document.getElementById('goal-saved').value) || 0;
+    if (!name || !target || target <= 0 || saved < 0) return;
+    data.goals.push({ id: newId('g'), name: name, target: target, saved: saved });
+    refresh();
+  };
+  var fc = document.getElementById('filterCat');
+  if (fc) fc.onchange = function () { spendCat = fc.value; drawBars(); };
+}
+
+/* ---------- init ---------- */
+document.getElementById('monthLabel').textContent = monthLabel();
+document.getElementById('resetDemo').addEventListener('click', function () {
+  localStorage.removeItem(STORE_KEY);
+  data = seedData();
+  saveData(data);
+  render();
+});
+render();
+
+function drawDonut() {
+  var canvas = document.getElementById('donut');
+  if (!canvas) return;
+  var by = spentByCategory();
+  var entries = Object.keys(by).map(function (k) { return { name: k, amount: by[k] }; })
+    .sort(function (a, b) { return b.amount - a.amount; });
+  var total = entries.reduce(function (t, e) { return t + e.amount; }, 0);
+  var legend = document.getElementById('donutLegend');
+  if (legend) {
+    legend.innerHTML = entries.map(function (e) {
+      return '<li><span><span class="cat-dot" style="background:' + catColor(e.name) + '"></span>' +
+        esc(e.name) + '</span><span class="amt">' + money(e.amount) + '</span></li>';
+    }).join('') || '<li>Nothing spent yet this month.</li>';
+  }
+  var ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 360, 360);
+  if (!total) {
+    ctx.fillStyle = '#e4ddd0';
+    ctx.beginPath(); ctx.arc(180, 180, 120, 0, Math.PI * 2); ctx.fill();
+  } else {
+    var start = -Math.PI / 2;
+    entries.forEach(function (e) {
+      var sweep = (e.amount / total) * Math.PI * 2;
+      ctx.fillStyle = catColor(e.name);
+      ctx.beginPath();
+      ctx.moveTo(180, 180);
+      ctx.arc(180, 180, 120, start, start + sweep);
+      ctx.closePath(); ctx.fill();
+      start += sweep;
+    });
+    ctx.fillStyle = '#fffdf8';
+    ctx.beginPath(); ctx.arc(180, 180, 72, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = '#26302a';
+  ctx.font = '700 34px -apple-system, "Segoe UI", Roboto, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(money0(total), 180, 172);
+  ctx.fillStyle = '#6b756e';
+  ctx.font = '400 22px -apple-system, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText('spent', 180, 204);
+}

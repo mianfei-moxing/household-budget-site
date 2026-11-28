@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hearth Ledger — Household Budget</title>
+<meta name="description" content="Hearth Ledger is a simple household budget site: track income, bills, spending and savings goals for your family, all in your browser.">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#/">
+      <span class="brand-mark" aria-hidden="true">⌂</span>
+      <span class="brand-name">Hearth Ledger</span>
+      <span class="brand-tag">household budget</span>
+    </a>
+    <p class="month-label" id="monthLabel">November 2026</p>
+  </div>
+  <nav class="mainnav" aria-label="Sections">
+    <div class="wrap nav-inner">
+      <a href="#/" data-route="">Overview</a>
+      <a href="#/income" data-route="income">Income</a>
+      <a href="#/bills" data-route="bills">Bills</a>
+      <a href="#/spending" data-route="spending">Spending</a>
+      <a href="#/goals" data-route="goals">Goals</a>
+      <a href="#/tips" data-route="tips">Budget tips</a>
+    </div>
+  </nav>
+</header>
+
+<main class="wrap" id="view" aria-live="polite"></main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <p>Hearth Ledger keeps your numbers on your own device — everything is saved in this browser, nothing is sent anywhere.</p>
+    <p><button class="link-button" id="resetDemo" type="button">Reset demo data</button> · Built for families keeping a monthly budget.</p>
+  </div>
+</footer>
+
+<script src="./app.js"></script>
+</body>
+</html>
