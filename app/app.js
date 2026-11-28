@@ -26,6 +26,14 @@ function catColor(name) {
   return '#8a8f98';
 }
 
+/* Monthly budget per category — the household's own plan, editable on the page. */
+function defaultBudgets() {
+  return {
+    'Groceries': 500, 'Dining out': 200, 'Transport': 150, 'Housing': 150,
+    'Utilities': 50, 'Entertainment': 80, 'Health': 60, 'Shopping': 100, 'Other': 50
+  };
+}
+
 /* ---------- dates: the demo household lives in the current month ---------- */
 function nowParts() {
   var n = new Date();
@@ -90,7 +98,8 @@ function seedData() {
       { id: 'g1', name: 'Emergency fund', target: 5000, saved: 3150 },
       { id: 'g2', name: 'Summer holiday', target: 1200, saved: 640 },
       { id: 'g3', name: 'New laptop', target: 900, saved: 210 }
-    ]
+    ],
+    budgets: defaultBudgets()
   };
 }
 
@@ -100,7 +109,17 @@ function loadData() {
     var raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       var d = JSON.parse(raw);
-      if (d && d.income && d.bills && d.expenses && d.goals) return d;
+      if (d && d.income && d.bills && d.expenses && d.goals) {
+        /* Older saved data has no budgets yet — fill in the defaults. */
+        if (!d.budgets) d.budgets = defaultBudgets();
+        else {
+          var defs = defaultBudgets();
+          CATEGORIES.forEach(function (c) {
+            if (typeof d.budgets[c.name] !== 'number') d.budgets[c.name] = defs[c.name];
+          });
+        }
+        return d;
+      }
     }
   } catch (e) { /* fall through to seed */ }
   var fresh = seedData();
@@ -146,6 +165,18 @@ function spentByCategory() {
   });
   return out;
 }
+function monthExpenses() {
+  var p = nowParts();
+  var prefix = iso(p.year, p.month, 1).slice(0, 7);
+  return data.expenses.filter(function (e) { return e.date.slice(0, 7) === prefix; });
+}
+function spentByCategoryMonth() {
+  var out = {};
+  monthExpenses().forEach(function (e) {
+    out[e.category] = (out[e.category] || 0) + Number(e.amount);
+  });
+  return out;
+}
 function topCategory() {
   var by = spentByCategory(), best = null, bestAmt = 0;
   Object.keys(by).forEach(function (k) { if (by[k] > bestAmt) { bestAmt = by[k]; best = k; } });
@@ -175,7 +206,7 @@ function render() {
   else view.innerHTML = viewOverview();
   bindCommon();
   if (r === '') drawDonut();
-  if (r === 'spending') drawBars();
+  if (r === 'spending') { drawBars(); drawBudgets(); drawWeekChart(); }
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', render);
@@ -253,15 +284,15 @@ function viewOverview() {
       '<p class="muted" style="margin-top:12px">Biggest category: <b>' + esc(top.name || '—') + '</b> at ' + money(top.amount) + '. ' +
       '<a href="#/spending">See all spending</a></p></div>' +
     '<div class="card"><h2>Bills coming up</h2><p class="sub">Unpaid bills still due this month.</p>' +
-      '<table><thead><tr><th>Bill</th><th>Due</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>' +
-      upcomingHtml + '</tbody></table>' +
+      '<div class="table-scroll"><table><thead><tr><th>Bill</th><th>Due</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>' +
+      upcomingHtml + '</tbody></table></div>' +
       '<p style="margin-top:12px"><a href="#/bills">Manage all bills</a></p></div>' +
   '</div>' +
 
   '<div class="grid grid-2" style="margin-top:16px">' +
     '<div class="card"><h2>Recent spending</h2><p class="sub">Latest everyday expenses.</p>' +
-      '<table><thead><tr><th>What</th><th>Category</th><th>Date</th><th class="num">Amount</th></tr></thead><tbody>' +
-      recentHtml + '</tbody></table></div>' +
+      '<div class="table-scroll"><table><thead><tr><th>What</th><th>Category</th><th>Date</th><th class="num">Amount</th></tr></thead><tbody>' +
+      recentHtml + '</tbody></table></div></div>' +
     '<div class="card"><h2>Savings goals</h2><p class="sub">Small steps, every month.</p>' + goalsHtml +
       '<p><a href="#/goals">Open savings goals</a></p></div>' +
   '</div>';
@@ -290,8 +321,8 @@ function viewIncome() {
       '</div><div class="form-actions"><button type="submit">Add income</button></div></form></div>' +
   '</div>' +
   '<div class="card" style="margin-top:16px"><h2>All income</h2>' +
-    '<table><thead><tr><th>Source</th><th>Date</th><th class="num">Amount</th><th></th></tr></thead><tbody>' +
-    rows + '</tbody></table></div>';
+    '<div class="table-scroll"><table><thead><tr><th>Source</th><th>Date</th><th class="num">Amount</th><th></th></tr></thead><tbody>' +
+    rows + '</tbody></table></div></div>';
 }
 
 /* ---------- bills ---------- */
@@ -317,8 +348,8 @@ function viewBills() {
     '<div class="card stat"><div class="label">Next due</div><div class="value">' + (upcomingBills()[0] ? 'Day ' + upcomingBills()[0].dueDay : '—') + '</div><div class="note">' + (upcomingBills()[0] ? esc(upcomingBills()[0].name) + ' · ' + money(upcomingBills()[0].amount) : 'Nothing left due') + '</div></div>' +
   '</div>' +
   '<div class="card" style="margin-top:16px"><h2>All bills</h2>' +
-    '<table><thead><tr><th>Bill</th><th>Due</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead><tbody>' +
-    rows + '</tbody></table></div>' +
+    '<div class="table-scroll"><table><thead><tr><th>Bill</th><th>Due</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead><tbody>' +
+    rows + '</tbody></table></div></div>' +
   '<div class="card"><h2>Add a bill</h2>' +
     '<form id="form-bill"><div class="form-grid">' +
     '<div><label for="bill-name">Bill name</label><input id="bill-name" required maxlength="60" placeholder="e.g. Gym membership"></div>' +
@@ -362,7 +393,14 @@ function viewSpending() {
     '<div><label for="ex-amount">Amount ($)</label><input id="ex-amount" type="number" min="0.01" step="0.01" required placeholder="0.00"></div>' +
     '<div><label for="ex-date">Date</label><input id="ex-date" type="date" required value="' + iso(p.year, p.month, p.day) + '"></div>' +
     '</div><div class="form-actions"><button type="submit">Add expense</button></div></form></div>' +
-  '<div class="card"><div class="toolbar"><h2 style="margin:0">Expenses</h2>' +
+  '<div class="grid grid-2-even" style="margin-top:16px">' +
+    '<div class="card"><h2>Monthly category budgets</h2><p class="sub">Plan vs. actual for ' + esc(monthLabel()) + '. Tap a budget amount to change it — it saves in this browser.</p>' +
+      '<div id="budgetList"></div></div>' +
+    '<div class="card"><h2>Spending by week</h2><p class="sub">Everyday spending per week of ' + esc(monthLabel()) + '. The amber bar is this week.</p>' +
+      '<canvas id="weekChart" width="640" height="300" style="width:100%;height:auto;display:block" role="img" aria-label="Spending by week chart"></canvas>' +
+      '<p class="muted" id="weekTotal" style="margin:10px 0 0"></p></div>' +
+  '</div>' +
+  '<div class="card" style="margin-top:16px"><div class="toolbar"><h2 style="margin:0">Expenses</h2>' +
     '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
     '<div class="segmented" role="group" aria-label="Period">' +
     '<button type="button" data-action="period" data-period="week" class="' + (spendPeriod === 'week' ? 'on' : '') + '">This week</button>' +
@@ -371,8 +409,8 @@ function viewSpending() {
     '</div></div>' +
     '<p class="muted" id="spendSummary"></p>' +
     '<div id="catBars" style="margin-bottom:14px"></div>' +
-    '<table><thead><tr><th>What</th><th>Category</th><th>Date</th><th class="num">Amount</th><th></th></tr></thead>' +
-    '<tbody id="spendRows"></tbody></table></div>';
+    '<div class="table-scroll"><table><thead><tr><th>What</th><th>Category</th><th>Date</th><th class="num">Amount</th><th></th></tr></thead>' +
+    '<tbody id="spendRows"></tbody></table></div></div>';
 }
 
 function drawBars() {
@@ -407,6 +445,98 @@ function drawBars() {
         '<div class="bar"><span style="width:' + pct + '%;background:' + catColor(k) + '"></span></div></div>';
     }).join('') || '<p class="empty">No spending in this view yet.</p>';
   }
+}
+
+/* ---------- category budgets (spending page) ---------- */
+function drawBudgets() {
+  var el = document.getElementById('budgetList');
+  if (!el) return;
+  var spent = spentByCategoryMonth();
+  var totalBudget = 0, totalSpent = 0;
+  el.innerHTML = CATEGORIES.map(function (c) {
+    var b = Number(data.budgets[c.name]) || 0;
+    var s = spent[c.name] || 0;
+    totalBudget += b;
+    totalSpent += s;
+    var pct = b > 0 ? Math.min(100, Math.round((s / b) * 100)) : (s > 0 ? 100 : 0);
+    var over = s > b;
+    var barCls = over ? 'red' : (pct >= 80 ? 'amber' : '');
+    var status = over
+      ? '<span class="over">' + money(s - b) + ' over budget</span>'
+      : '<span class="left">' + money(b - s) + ' left</span>';
+    return '<div class="budget-row">' +
+      '<div class="bar-row"><span><span class="cat-dot" style="background:' + c.color + '"></span>' + esc(c.name) + '</span>' +
+      '<span>' + money(s) + ' of <button class="budget-edit" type="button" data-action="edit-budget" data-cat="' + esc(c.name) + '" title="Tap to change this budget">' + money0(b) + '</button></span></div>' +
+      '<div class="bar ' + barCls + '"><span style="width:' + pct + '%"></span></div>' +
+      '<div class="budget-status">' + pct + '% used · ' + status + '</div></div>';
+  }).join('') +
+  '<div class="budget-total"><span><b>All categories</b></span><span>' + money(totalSpent) + ' of ' + money0(totalBudget) + '</span></div>';
+}
+
+/* ---------- weekly spending chart (spending page, canvas) ---------- */
+function drawWeekChart() {
+  var canvas = document.getElementById('weekChart');
+  if (!canvas) return;
+  var p = nowParts();
+  var lastDay = new Date(p.year, p.month + 1, 0).getDate();
+  var bounds = [[1, 7], [8, 14], [15, 21], [22, lastDay]];
+  var totals = [0, 0, 0, 0];
+  var monthList = monthExpenses();
+  monthList.forEach(function (e) {
+    var day = Number(e.date.split('-')[2]);
+    for (var i = 0; i < 4; i++) {
+      if (day >= bounds[i][0] && day <= bounds[i][1]) { totals[i] += Number(e.amount); break; }
+    }
+  });
+  var total = totals.reduce(function (t, x) { return t + x; }, 0);
+  var totalEl = document.getElementById('weekTotal');
+  if (totalEl) {
+    totalEl.textContent = 'Month total so far: ' + money(total) + ' across ' + monthList.length + ' expenses.';
+  }
+  var ctx = canvas.getContext('2d');
+  var W = 640, H = 300;
+  ctx.clearRect(0, 0, W, H);
+  var padL = 56, padR = 14, padT = 32, padB = 36;
+  var chartH = H - padT - padB;
+  var max = Math.max.apply(null, totals.concat([1]));
+  max = Math.ceil(max / 100) * 100;
+  ctx.strokeStyle = '#e4ddd0';
+  ctx.fillStyle = '#6b756e';
+  ctx.font = '400 20px -apple-system, "Segoe UI", Roboto, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  [0, 0.5, 1].forEach(function (f) {
+    var y = padT + (1 - f) * chartH;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+    ctx.fillText(money0(max * f), padL - 8, y);
+  });
+  var slot = (W - padL - padR) / 4;
+  var barW = Math.min(76, slot * 0.55);
+  var todayWeek = 0;
+  for (var w = 0; w < 4; w++) {
+    if (p.day >= bounds[w][0] && p.day <= bounds[w][1]) todayWeek = w;
+  }
+  ctx.textAlign = 'center';
+  totals.forEach(function (t, i) {
+    var x = padL + slot * i + (slot - barW) / 2;
+    var h = (t / max) * chartH;
+    var y = padT + chartH - h;
+    if (h > 0) {
+      ctx.fillStyle = i === todayWeek ? '#d9932c' : '#2e6b4f';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, barW, h, [6, 6, 0, 0]);
+      else ctx.rect(x, y, barW, h);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#26302a';
+    ctx.font = '700 21px -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(money0(t), padL + slot * i + slot / 2, y - 6);
+    ctx.fillStyle = '#6b756e';
+    ctx.font = '400 19px -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.fillText('Week ' + (i + 1) + ' · ' + bounds[i][0] + '–' + bounds[i][1], padL + slot * i + slot / 2, H - padB + 8);
+  });
 }
 
 /* ---------- goals ---------- */
@@ -489,6 +619,9 @@ function bindCommon() {
       spendPeriod = el.getAttribute('data-period');
       render();
       return;
+    } else if (action === 'edit-budget') {
+      startBudgetEdit(el);
+      return;
     } else {
       return;
     }
@@ -538,6 +671,41 @@ function bindCommon() {
   };
   var fc = document.getElementById('filterCat');
   if (fc) fc.onchange = function () { spendCat = fc.value; drawBars(); };
+}
+
+/* Inline budget editing: tap a budget amount, type a new one, Enter or tap away to save. */
+function startBudgetEdit(btn) {
+  var cat = btn.getAttribute('data-cat');
+  var current = Number(data.budgets[cat]) || 0;
+  var input = document.createElement('input');
+  input.type = 'number';
+  input.min = '0';
+  input.step = '1';
+  input.value = current;
+  input.className = 'budget-input';
+  input.setAttribute('aria-label', 'Monthly budget for ' + cat + ' in dollars');
+  btn.replaceWith(input);
+  input.focus();
+  input.select();
+  var done = false;
+  function commit(save) {
+    if (done) return;
+    done = true;
+    if (save) {
+      var v = parseFloat(input.value);
+      if (!isNaN(v) && v >= 0) {
+        data.budgets[cat] = Math.round(v);
+        refresh();
+        return;
+      }
+    }
+    drawBudgets();
+  }
+  input.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter') commit(true);
+    else if (ev.key === 'Escape') commit(false);
+  });
+  input.addEventListener('blur', function () { commit(true); });
 }
 
 /* ---------- init ---------- */

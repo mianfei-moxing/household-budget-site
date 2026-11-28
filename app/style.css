@@ -91,7 +91,7 @@ p { margin: 0 0 12px; }
 
 /* ---- stat cards ---- */
 .stat .label { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-.stat .value { font-size: 30px; font-weight: 750; margin: 2px 0 2px; }
+.stat .value { font-size: 30px; font-weight: 750; margin: 2px 0 2px; font-variant-numeric: tabular-nums; }
 .stat .note { font-size: 13px; color: var(--muted); }
 .stat.good .value { color: var(--green); }
 .stat.warn .value { color: var(--amber); }
@@ -106,6 +106,7 @@ p { margin: 0 0 12px; }
 .bar-row b { font-weight: 650; }
 
 /* ---- tables & lists ---- */
+.table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 15px; }
 th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
@@ -166,6 +167,25 @@ button.small { padding: 6px 12px; font-size: 14px; }
   display: inline-flex; align-items: center; justify-content: center;
   width: 26px; height: 26px; border-radius: 50%;
   background: var(--amber); color: #fff; font-weight: 750; font-size: 14px; margin-right: 8px;
+}
+
+/* ---- category budgets ---- */
+.budget-row { margin-bottom: 14px; }
+.budget-row:last-of-type { margin-bottom: 10px; }
+.budget-edit {
+  background: none; border: none; border-bottom: 1px dashed var(--green);
+  color: var(--green-dark); font: inherit; font-weight: 650; padding: 0 2px;
+  cursor: pointer; border-radius: 0;
+}
+.budget-edit:hover { background: var(--green-soft); }
+.budget-input { width: 96px; padding: 3px 7px; font-size: 14px; text-align: right; }
+.budget-status { font-size: 13px; color: var(--muted); margin-top: 3px; }
+.budget-status .over { color: var(--red); font-weight: 650; }
+.budget-status .left { color: var(--green); font-weight: 650; }
+.budget-total {
+  display: flex; justify-content: space-between; gap: 10px; font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px;
 }
 
 /* ---- goal cards ---- */
