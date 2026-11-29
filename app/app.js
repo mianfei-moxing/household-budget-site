@@ -15,7 +15,7 @@ var CATEGORIES = [
   { name: 'Utilities', color: '#4a9a8c' },
   { name: 'Entertainment', color: '#c96a5e' },
   { name: 'Health', color: '#8a6d3b' },
-  { name: 'Shopping', color: '#5b7d9c' },
+  { name: 'Shopping & clothing', color: '#5b7d9c' },
   { name: 'Other', color: '#8a8f98' }
 ];
 
@@ -30,7 +30,7 @@ function catColor(name) {
 function defaultBudgets() {
   return {
     'Groceries': 500, 'Dining out': 200, 'Transport': 150, 'Housing': 150,
-    'Utilities': 50, 'Entertainment': 80, 'Health': 60, 'Shopping': 100, 'Other': 50
+    'Utilities': 50, 'Entertainment': 80, 'Health': 60, 'Shopping & clothing': 100, 'Other': 50
   };
 }
 
@@ -89,7 +89,7 @@ function seedData() {
       { id: 'e10', note: 'Fuel', category: 'Transport', amount: 48.90, date: on(18) },
       { id: 'e11', note: 'New curtains', category: 'Housing', amount: 64.00, date: on(19) },
       { id: 'e12', note: 'Weekly shop — supermarket', category: 'Groceries', amount: 108.90, date: on(23) },
-      { id: 'e13', note: 'Kids’ shoes', category: 'Shopping', amount: 74.00, date: on(24) },
+      { id: 'e13', note: 'Kids’ shoes', category: 'Shopping & clothing', amount: 74.00, date: on(24) },
       { id: 'e14', note: 'Takeaway', category: 'Dining out', amount: 42.80, date: on(25) },
       { id: 'e15', note: 'Board game night', category: 'Entertainment', amount: 26.00, date: on(26) },
       { id: 'e16', note: 'Cleaning supplies', category: 'Housing', amount: 31.50, date: on(27) }
@@ -110,6 +110,12 @@ function loadData() {
     if (raw) {
       var d = JSON.parse(raw);
       if (d && d.income && d.bills && d.expenses && d.goals) {
+        /* v2 saved data used "Shopping" — now "Shopping & clothing". */
+        if (d.budgets && typeof d.budgets['Shopping'] === 'number') {
+          if (typeof d.budgets['Shopping & clothing'] !== 'number') d.budgets['Shopping & clothing'] = d.budgets['Shopping'];
+          delete d.budgets['Shopping'];
+        }
+        d.expenses.forEach(function (e) { if (e.category === 'Shopping') e.category = 'Shopping & clothing'; });
         /* Older saved data has no budgets yet — fill in the defaults. */
         if (!d.budgets) d.budgets = defaultBudgets();
         else {
@@ -201,6 +207,7 @@ function render() {
   if (r === 'income') view.innerHTML = viewIncome();
   else if (r === 'bills') view.innerHTML = viewBills();
   else if (r === 'spending') view.innerHTML = viewSpending();
+  else if (r === 'reports') view.innerHTML = viewReports();
   else if (r === 'goals') view.innerHTML = viewGoals();
   else if (r === 'tips') view.innerHTML = viewTips();
   else view.innerHTML = viewOverview();
@@ -362,10 +369,12 @@ function viewBills() {
 /* ---------- spending ---------- */
 var spendCat = 'All';
 var spendPeriod = 'month';
+var spendQuery = '';
 
 function filteredExpenses() {
   var p = nowParts();
   var weekAgo = new Date(p.year, p.month, p.day - 6);
+  var q = spendQuery.trim().toLowerCase();
   function inPeriod(e) {
     if (spendPeriod === 'week') {
       var d = new Date(e.date + 'T00:00:00');
@@ -374,7 +383,10 @@ function filteredExpenses() {
     return e.date.slice(0, 7) === iso(p.year, p.month, 1).slice(0, 7);
   }
   return data.expenses.filter(function (e) {
-    return (spendCat === 'All' || e.category === spendCat) && inPeriod(e);
+    if (spendCat !== 'All' && e.category !== spendCat) return false;
+    if (!inPeriod(e)) return false;
+    if (q && (e.note + ' ' + e.category).toLowerCase().indexOf(q) === -1) return false;
+    return true;
   }).sort(byDateDesc);
 }
 
@@ -402,11 +414,14 @@ function viewSpending() {
   '</div>' +
   '<div class="card" style="margin-top:16px"><div class="toolbar"><h2 style="margin:0">Expenses</h2>' +
     '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
+    '<div class="search-row"><input id="searchExp" type="search" placeholder="Search expenses…" aria-label="Search expenses" value="' + esc(spendQuery) + '"></div>' +
     '<div class="segmented" role="group" aria-label="Period">' +
     '<button type="button" data-action="period" data-period="week" class="' + (spendPeriod === 'week' ? 'on' : '') + '">This week</button>' +
     '<button type="button" data-action="period" data-period="month" class="' + (spendPeriod === 'month' ? 'on' : '') + '">This month</button></div>' +
     '<select id="filterCat" aria-label="Filter by category" style="width:auto">' + catOptions + '</select>' +
     '</div></div>' +
+    '<p class="muted">Tap a category in the budgets or the bars below to see just its expenses.</p>' +
+    '<div id="drillDetail"></div>' +
     '<p class="muted" id="spendSummary"></p>' +
     '<div id="catBars" style="margin-bottom:14px"></div>' +
     '<div class="table-scroll"><table><thead><tr><th>What</th><th>Category</th><th>Date</th><th class="num">Amount</th><th></th></tr></thead>' +
@@ -418,8 +433,30 @@ function drawBars() {
   var rowsEl = document.getElementById('spendRows');
   var summaryEl = document.getElementById('spendSummary');
   var barsEl = document.getElementById('catBars');
+  var drillEl = document.getElementById('drillDetail');
   if (!rowsEl) return;
   var total = sum(list);
+  /* Drill-down detail: when one category is picked, show its own numbers. */
+  if (drillEl) {
+    if (spendCat === 'All') {
+      drillEl.innerHTML = '';
+    } else {
+      var spentM = spentByCategoryMonth();
+      var b = Number(data.budgets[spendCat]) || 0;
+      var s = spentM[spendCat] || 0;
+      var pct = b > 0 ? Math.min(100, Math.round((s / b) * 100)) : (s > 0 ? 100 : 0);
+      var diff = b - s;
+      var diffText = diff >= 0
+        ? '<span class="left">' + money(diff) + ' left</span>'
+        : '<span class="over">' + money(-diff) + ' over budget</span>';
+      var n = monthExpenses().filter(function (e) { return e.category === spendCat; }).length;
+      drillEl.innerHTML = '<div class="drill"><div><b><span class="cat-dot" style="background:' +
+        catColor(spendCat) + '"></span>' + esc(spendCat) + '</b> · ' + money(s) + ' of ' + money0(b) +
+        ' budget (' + pct + '%) · ' + diffText + ' · <span class="muted">' + n + ' expense' +
+        (n === 1 ? '' : 's') + ' this month</span></div>' +
+        '<button type="button" class="secondary" data-action="drill-clear">Show all categories</button></div>';
+    }
+  }
   if (summaryEl) {
     summaryEl.textContent = 'Showing ' + money(total) + ' across ' + list.length + ' expense' +
       (list.length === 1 ? '' : 's') + ' — ' + (spendPeriod === 'week' ? 'last 7 days' : monthLabel()) +
@@ -440,7 +477,7 @@ function drawBars() {
     Object.keys(by).forEach(function (k) { if (by[k] > max) max = by[k]; });
     barsEl.innerHTML = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).map(function (k) {
       var pct = max ? Math.round((by[k] / max) * 100) : 0;
-      return '<div style="margin-bottom:8px"><div class="bar-row"><span><span class="cat-dot" style="background:' +
+      return '<div class="clickable" style="margin-bottom:8px" data-action="drill-category" data-cat="' + esc(k) + '" title="Show only ' + esc(k) + ' expenses"><div class="bar-row"><span><span class="cat-dot" style="background:' +
         catColor(k) + '"></span>' + esc(k) + '</span><span>' + money(by[k]) + '</span></div>' +
         '<div class="bar"><span style="width:' + pct + '%;background:' + catColor(k) + '"></span></div></div>';
     }).join('') || '<p class="empty">No spending in this view yet.</p>';
@@ -464,7 +501,7 @@ function drawBudgets() {
     var status = over
       ? '<span class="over">' + money(s - b) + ' over budget</span>'
       : '<span class="left">' + money(b - s) + ' left</span>';
-    return '<div class="budget-row">' +
+    return '<div class="budget-row clickable" data-action="drill-category" data-cat="' + esc(c.name) + '" title="Show only ' + esc(c.name) + ' expenses">' +
       '<div class="bar-row"><span><span class="cat-dot" style="background:' + c.color + '"></span>' + esc(c.name) + '</span>' +
       '<span>' + money(s) + ' of <button class="budget-edit" type="button" data-action="edit-budget" data-cat="' + esc(c.name) + '" title="Tap to change this budget">' + money0(b) + '</button></span></div>' +
       '<div class="bar ' + barCls + '"><span style="width:' + pct + '%"></span></div>' +
@@ -539,6 +576,165 @@ function drawWeekChart() {
   });
 }
 
+/* ---------- reports: analysis, all computed from the same data ---------- */
+function daysInMonth() {
+  var p = nowParts();
+  return new Date(p.year, p.month + 1, 0).getDate();
+}
+function projectedSpend() {
+  var p = nowParts();
+  var spent = sum(monthExpenses());
+  var day = Math.max(1, p.day);
+  return { spent: spent, daily: spent / day, projected: (spent / day) * daysInMonth() };
+}
+function biggestExpense() {
+  var best = null;
+  monthExpenses().forEach(function (e) {
+    if (!best || Number(e.amount) > Number(best.amount)) best = e;
+  });
+  return best;
+}
+/* Needs = paid bills + groceries, utilities, transport, housing, health.
+   Wants = dining out, entertainment, shopping & clothing, other. Savings = what is left. */
+function split502020() {
+  var income = monthIncome();
+  var by = spentByCategoryMonth();
+  function sumCats(names) {
+    var t = 0;
+    names.forEach(function (n) { t += by[n] || 0; });
+    return t;
+  }
+  var needs = monthBillsPaid() + sumCats(['Groceries', 'Utilities', 'Transport', 'Housing', 'Health']);
+  var wants = sumCats(['Dining out', 'Entertainment', 'Shopping & clothing', 'Other']);
+  var savings = Math.max(0, monthLeft());
+  function pct(v) { return income > 0 ? Math.round((v / income) * 100) : 0; }
+  return { income: income, needs: needs, wants: wants, savings: savings,
+    needsPct: pct(needs), wantsPct: pct(wants), savingsPct: pct(savings) };
+}
+function budgetHealth() {
+  var spent = spentByCategoryMonth();
+  var over = [], watch = [], ok = [];
+  CATEGORIES.forEach(function (c) {
+    var b = Number(data.budgets[c.name]) || 0;
+    var s = spent[c.name] || 0;
+    var pct = b > 0 ? (s / b) * 100 : (s > 0 ? 100 : 0);
+    var item = { name: c.name, budget: b, spent: s, pct: Math.round(pct) };
+    if (s > b) over.push(item);
+    else if (pct >= 80) watch.push(item);
+    else ok.push(item);
+  });
+  return { over: over, watch: watch, ok: ok };
+}
+
+function viewReports() {
+  var p = nowParts();
+  var pace = projectedSpend();
+  var top = topCategory();
+  var big = biggestExpense();
+  var split = split502020();
+  var health = budgetHealth();
+  var spentTotal = sum(monthExpenses());
+  var income = monthIncome();
+  var left = monthLeft();
+  var rate = income > 0 ? Math.max(0, Math.round((left / income) * 100)) : 0;
+  var daysLeft = daysInMonth() - p.day;
+  var topShare = spentTotal > 0 ? Math.round((top.amount / spentTotal) * 100) : 0;
+
+  var verdict = split.savingsPct >= 20
+    ? 'Savings are running ahead of the 20% target — the plan is working.'
+    : (split.savingsPct >= 10
+      ? 'Savings are below the 20% target but still positive — trim a want or two to get there.'
+      : 'Savings are tight this month — look at the biggest categories above first.');
+  if (left < 0) verdict = 'Spending is ahead of income by ' + money(-left) + ' this month — the categories below show where.';
+
+  function healthRow(item, cls, label) {
+    return '<div class="health-item"><span><span class="cat-dot" style="background:' + catColor(item.name) + '"></span>' +
+      esc(item.name) + '</span><span>' + money(item.spent) + ' of ' + money0(item.budget) + ' · ' +
+      item.pct + '% <span class="' + cls + '">' + label + '</span></span></div>';
+  }
+  var healthHtml = health.over.map(function (x) { return healthRow(x, 'over', 'over budget'); }).join('') +
+    health.watch.map(function (x) { return healthRow(x, 'watch', 'almost there'); }).join('') +
+    '<p class="muted" style="margin:10px 0 0">' + health.ok.length + ' categor' +
+    (health.ok.length === 1 ? 'y is' : 'ies are') + ' on track, including ' +
+    health.ok.slice(0, 3).map(function (x) { return esc(x.name); }).join(', ') + '.</p>';
+
+  return '' +
+  '<div class="page-head"><h1>Reports</h1><p>What the numbers say about ' + esc(monthLabel()) + ' — pace, patterns and budget health, all worked out from your own data.</p></div>' +
+
+  '<div class="grid grid-4">' +
+    '<div class="card stat"><div class="label">Spent so far</div><div class="value">' + money0(spentTotal) + '</div><div class="note">' + monthExpenses().length + ' expenses · ' + money(pace.daily) + ' a day</div></div>' +
+    '<div class="card stat"><div class="label">Projected month-end</div><div class="value">' + money0(pace.projected) + '</div><div class="note">At the current pace · ' + daysLeft + ' day' + (daysLeft === 1 ? '' : 's') + ' left</div></div>' +
+    '<div class="card stat"><div class="label">Top category</div><div class="value" style="font-size:24px;padding-top:4px">' + esc(top.name || '—') + '</div><div class="note">' + money(top.amount) + ' · ' + topShare + '% of spending</div></div>' +
+    '<div class="card stat"><div class="label">Biggest single expense</div><div class="value">' + money0(big ? big.amount : 0) + '</div><div class="note">' + (big ? esc(big.note) + ' · ' + prettyDate(big.date) : 'Nothing spent yet') + '</div></div>' +
+  '</div>' +
+
+  '<div class="grid grid-2" style="margin-top:16px">' +
+    '<div class="card"><h2>Needs, wants and savings</h2><p class="sub">The 50/30/20 rule, measured on your real numbers for ' + esc(monthLabel()) + '.</p>' +
+      '<div class="split" role="img" aria-label="Needs ' + split.needsPct + ' percent, wants ' + split.wantsPct + ' percent, savings ' + split.savingsPct + ' percent">' +
+      '<span style="width:' + split.needsPct + '%;background:#33658a"></span>' +
+      '<span style="width:' + split.wantsPct + '%;background:#d9932c"></span>' +
+      '<span style="width:' + split.savingsPct + '%;background:#2e6b4f"></span></div>' +
+      '<p class="split-legend"><span><span class="cat-dot" style="background:#33658a"></span>Needs ' + split.needsPct + '%</span>' +
+      '<span><span class="cat-dot" style="background:#d9932c"></span>Wants ' + split.wantsPct + '%</span>' +
+      '<span><span class="cat-dot" style="background:#2e6b4f"></span>Savings ' + split.savingsPct + '%</span></p>' +
+      '<div class="kv"><span>Needs — bills, groceries, utilities, transport, housing, health</span><b>' + money(split.needs) + ' · ' + split.needsPct + '% (target 50%)</b></div>' +
+      '<div class="kv"><span>Wants — dining out, entertainment, shopping &amp; clothing, other</span><b>' + money(split.wants) + ' · ' + split.wantsPct + '% (target 30%)</b></div>' +
+      '<div class="kv"><span>Savings — what is left of income</span><b>' + money(split.savings) + ' · ' + split.savingsPct + '% (target 20%)</b></div>' +
+      '<p class="muted" style="margin:12px 0 0">' + esc(verdict) + '</p></div>' +
+    '<div class="card"><h2>Budget health</h2><p class="sub">Each category’s spending against its monthly budget.</p>' +
+      '<p style="margin-top:0"><b>' + health.over.length + '</b> over budget · <b>' + health.watch.length + '</b> almost there · <b>' + health.ok.length + '</b> on track</p>' +
+      healthHtml +
+      '<p style="margin-top:12px"><a href="#/spending">Adjust budgets on the Spending page</a></p></div>' +
+  '</div>' +
+
+  '<div class="grid grid-2" style="margin-top:16px">' +
+    '<div class="card"><h2>This month in review</h2><p class="sub">A plain-language summary of ' + esc(monthLabel()) + '.</p>' +
+      '<p>The household brought in <b>' + money(income) + '</b> and has spent <b>' + money(spentTotal + monthBillsPaid()) +
+      '</b> so far (' + money(monthBillsPaid()) + ' on bills, ' + money(spentTotal) + ' on everyday spending), leaving <b>' +
+      money(left) + '</b> — a savings rate of <b>' + rate + '%</b>. The biggest share went to <b>' + esc(top.name || '—') +
+      '</b> (' + money(top.amount) + '). At the current daily pace of ' + money(pace.daily) + ', everyday spending should land near <b>' +
+      money(pace.projected) + '</b> by month end. ' +
+      (daysLeft > 0 && left >= 0 ? 'With ' + daysLeft + (daysLeft === 1 ? ' day' : ' days') + ' left, you can spend about <b>' + money0(left / daysLeft) + '</b> a day and still end the month on plan. ' : '') +
+      (health.over.length ? 'Watch out: ' + health.over.map(function (x) { return esc(x.name); }).join(', ') + ' ' + (health.over.length === 1 ? 'is' : 'are') + ' already over budget. ' : 'No category is over budget. ') +
+      'Small, steady months like this one are how the savings goals get there.</p>' +
+      '<p><a href="#/goals">Check the savings goals</a></p></div>' +
+    '<div class="card"><h2>Your data</h2><p class="sub">Everything on this site lives in this browser — nothing is sent anywhere.</p>' +
+      '<p>Take a copy of the month’s transactions with you, as a spreadsheet file you can open in Excel or Google Sheets: every payday, bill and expense, with its date, type and amount.</p>' +
+      '<p><button type="button" data-action="download-csv">Download all transactions</button></p>' +
+      '<p class="muted">The file is made on your device from the same numbers on this page. To start over, use “Reset demo data” at the bottom of any page.</p></div>' +
+  '</div>';
+}
+
+/* Download the month's transactions as a CSV file, made on the device. */
+function downloadCSV() {
+  var p = nowParts();
+  var rows = [['Date', 'Type', 'Category', 'Description', 'Amount']];
+  data.income.forEach(function (x) {
+    rows.push([x.date, 'Income', 'Income', x.source, Number(x.amount).toFixed(2)]);
+  });
+  data.expenses.forEach(function (e) {
+    rows.push([e.date, 'Expense', e.category, e.note, Number(e.amount).toFixed(2)]);
+  });
+  data.bills.forEach(function (b) {
+    rows.push([iso(p.year, p.month, Math.min(b.dueDay, 28)), 'Bill', 'Bills',
+      b.name + (b.paid ? ' (paid)' : ' (unpaid)'), Number(b.amount).toFixed(2)]);
+  });
+  function cell(v) {
+    v = String(v);
+    return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  }
+  var csv = rows.map(function (r) { return r.map(cell).join(','); }).join('\n');
+  var blob = new Blob([csv], { type: 'text/csv' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = 'hearth-ledger.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+}
+
 /* ---------- goals ---------- */
 function viewGoals() {
   var totalSaved = data.goals.reduce(function (t, g) { return t + Number(g.saved); }, 0);
@@ -592,6 +788,12 @@ function viewTips() {
   '<p><a href="#/">Back to the overview</a></p></div>';
 }
 
+/* Keep the category filter select showing the category the table is filtered to. */
+function syncSpendFilter() {
+  var fc = document.getElementById('filterCat');
+  if (fc) fc.value = spendCat;
+}
+
 /* ---------- events ---------- */
 function bindCommon() {
   var view = document.getElementById('view');
@@ -621,6 +823,24 @@ function bindCommon() {
       return;
     } else if (action === 'edit-budget') {
       startBudgetEdit(el);
+      return;
+    } else if (action === 'drill-category') {
+      spendCat = el.getAttribute('data-cat');
+      syncSpendFilter();
+      drawBars();
+      return;
+    } else if (action === 'drill-clear') {
+      spendCat = 'All';
+      syncSpendFilter();
+      drawBars();
+      return;
+    } else if (action === 'goto-category') {
+      spendCat = el.getAttribute('data-cat');
+      if ((location.hash || '#/') === '#/spending') render();
+      else location.hash = '#/spending';
+      return;
+    } else if (action === 'download-csv') {
+      downloadCSV();
       return;
     } else {
       return;
@@ -671,6 +891,8 @@ function bindCommon() {
   };
   var fc = document.getElementById('filterCat');
   if (fc) fc.onchange = function () { spendCat = fc.value; drawBars(); };
+  var sq = document.getElementById('searchExp');
+  if (sq) sq.oninput = function () { spendQuery = sq.value; drawBars(); };
 }
 
 /* Inline budget editing: tap a budget amount, type a new one, Enter or tap away to save. */
@@ -728,7 +950,7 @@ function drawDonut() {
   var legend = document.getElementById('donutLegend');
   if (legend) {
     legend.innerHTML = entries.map(function (e) {
-      return '<li><span><span class="cat-dot" style="background:' + catColor(e.name) + '"></span>' +
+      return '<li class="clickable" data-action="goto-category" data-cat="' + esc(e.name) + '" title="See ' + esc(e.name) + ' expenses"><span><span class="cat-dot" style="background:' + catColor(e.name) + '"></span>' +
         esc(e.name) + '</span><span class="amt">' + money(e.amount) + '</span></li>';
     }).join('') || '<li>Nothing spent yet this month.</li>';
   }

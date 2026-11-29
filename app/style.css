@@ -188,6 +188,35 @@ button.small { padding: 6px 12px; font-size: 14px; }
   border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px;
 }
 
+/* ---- reports ---- */
+.split { display: flex; height: 18px; border-radius: 99px; overflow: hidden; margin: 12px 0 6px; }
+.split > span { display: block; height: 100%; }
+.split-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; margin: 0 0 4px; }
+.split-legend .cat-dot { margin-right: 5px; }
+.kv { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.kv:last-child { border-bottom: none; }
+.kv b { font-variant-numeric: tabular-nums; }
+.health-item { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.health-item:last-child { border-bottom: none; }
+.health-item .over { color: var(--red); font-weight: 650; }
+.health-item .watch { color: #8a5a10; font-weight: 650; }
+.health-item .ok { color: var(--green); font-weight: 650; }
+
+/* ---- spending drill-down & search ---- */
+.drill {
+  background: var(--green-soft); border: 1px solid #cfe0d4; border-radius: 10px;
+  padding: 12px 14px; margin-bottom: 14px; font-size: 14px;
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.drill b { font-size: 15px; }
+.drill .muted { font-size: 13px; }
+.drill button { padding: 6px 12px; font-size: 13px; }
+.search-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.search-row input { flex: 1 1 220px; }
+.clickable { cursor: pointer; }
+.clickable:hover { background: var(--green-soft); border-radius: 8px; }
+.legend li.clickable { cursor: pointer; }
+
 /* ---- goal cards ---- */
 .goal-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .goal-head b { font-size: 17px; }
